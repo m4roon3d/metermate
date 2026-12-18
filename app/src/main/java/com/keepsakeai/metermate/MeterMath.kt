@@ -24,6 +24,10 @@ data class Plan(
     val freeUnits: Int = 0,
 ) {
     val ready get() = startMillis > 0 && ratePerUnit > 0
+    /** A cycle to count from: a bill's reading, or just the first reading of a meter with no bill yet. */
+    val started get() = startMillis > 0
+    /** True once there's a rate to turn units into rupees. */
+    val priced get() = ratePerUnit > 0
     val inScheme get() = freeUnits > 0
 }
 
@@ -83,8 +87,11 @@ object MeterMath {
      * every [Plan.cycleDays] days, and the new cycle's starting reading is read off the readings around its start
      * (in between two readings, a straight line; with none before it, the first reading after it).
      */
-    fun current(plan: Plan, readings: List<Reading>, now: Long): Pair<Plan, Boolean> {
-        if (!plan.ready) return plan to false
+    fun current(plan0: Plan, readings: List<Reading>, now: Long): Pair<Plan, Boolean> {
+        // No bill yet: count from this meter's first reading.
+        val first = readings.minByOrNull { it.atMillis }
+        val plan = if (!plan0.started && first != null) plan0.copy(startMillis = first.atMillis, startReading = first.kwh) else plan0
+        if (!plan.started) return plan to false
         val len = plan.cycleDays * DAY_MS
         if (now < plan.startMillis + len) return plan to false
         val k = (now - plan.startMillis) / len
@@ -112,7 +119,7 @@ object MeterMath {
     private fun cycleFrom(readings: List<Reading>, plan: Plan, now: Long): Cycle {
         val end = plan.startMillis + plan.cycleDays * DAY_MS
         val last = readings.filter { it.atMillis >= plan.startMillis }.maxByOrNull { it.atMillis }
-        if (!plan.ready || last == null) {
+        if (!plan.started || last == null) {
             return Cycle(0.0, 0.0, plan.cycleDays.toDouble(), 0.0, 0.0, 0.0, Outlook.NO_DATA, null, end)
         }
         val soFar = max(0.0, last.kwh - plan.startReading)

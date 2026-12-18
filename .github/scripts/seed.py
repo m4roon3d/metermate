@@ -35,9 +35,9 @@ body = (fl("startReading", start_kwh) + lg("startMillis", [r for r in readings i
 open(os.path.join(out, "meter.xml"), "w").write("<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n" + body + "</map>\n")
 # A second meter, upstairs, with its own cycle.
 up = [{"id": now - d * DAY, "at": now - d * DAY, "kwh": 7482.6 - d * 3.1, "photo": ""} for d in (10, 6, 3, 0)]
-body2 = (fl("startReading", up[0]["kwh"]) + lg("startMillis", up[0]["at"]) + it("cycleDays", 30) + fl("rate", 7.1)
-         + fl("fixed", 110.0) + fl("other", 40.0) + it("free", 58) + s("readings", json.dumps(up)))
+# No bill yet for this one: it should still show its readings and count from the first.
+body2 = s("readings", json.dumps(up))
 open(os.path.join(out, "meter_2.xml"), "w").write("<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n" + body2 + "</map>\n")
-meters = [{"id": 1, "name": "Home", "serial": "BES-104532", "account": "7012345678"}, {"id": 2, "name": "Upstairs", "serial": "", "account": ""}]
+meters = [{"id": 1, "name": "Ground Floor", "serial": "BES-104532", "account": "7012345678"}, {"id": 2, "name": "First Floor", "serial": "", "account": ""}]
 open(os.path.join(out, "meters.xml"), "w").write("<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n" + s("list", json.dumps(meters)) + it("selected", 1) + "</map>\n")
 print("seeded")

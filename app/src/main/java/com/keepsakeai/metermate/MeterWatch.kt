@@ -81,7 +81,7 @@ class NudgeWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         val meters = Meters(applicationContext).all()
         meters.forEachIndexed { i, m ->
             val store = MeterStore(applicationContext, m.id)
-            if (!store.plan.ready) return@forEachIndexed
+            if (store.readings().isEmpty()) return@forEachIndexed
             val last = store.readings().maxOfOrNull { it.atMillis } ?: 0L
             val days = (System.currentTimeMillis() - last) / DAY_MS
             if (every > 0 && days >= every && store.firstTime("nudge:${last / DAY_MS}")) {

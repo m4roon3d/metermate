@@ -21,8 +21,11 @@ adb shell input swipe 540 1500 540 600 600; shot today-2
 tap "kWh"; shot reading 4
 tap "Meter photo"; shot reading-photo 4
 adb shell input keyevent KEYCODE_BACK; sleep 1; tap "Done"; sleep 2
-tap "Upstairs"; shot today-upstairs 4
-tap "Home"; sleep 2
+adb shell input swipe 540 600 540 1500 400; sleep 1
+tap "First Floor"; shot today-upstairs 4
+adb shell input swipe 540 1500 540 600 600; shot today-upstairs-2
+adb shell input swipe 540 600 540 1600 400; adb shell input swipe 540 600 540 1600 400; sleep 1
+tap "Ground Floor"; sleep 2
 for t in usage appliances bills settings; do
   tap "$t"; shot "$t" 4
   adb shell input swipe 540 1500 540 600 600; shot "$t-2"
