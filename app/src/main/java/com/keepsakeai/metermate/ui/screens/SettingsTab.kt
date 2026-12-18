@@ -131,6 +131,12 @@ private fun TariffCard(s: MeterState) {
         otherPerMonth = other.toDoubleOrNull() ?: 0.0, freeUnits = free.toIntOrNull()?.coerceIn(0, MeterMath.SCHEME_CAP) ?: 0,
         cycleDays = cycle.toIntOrNull()?.coerceIn(20, 70) ?: plan.cycleDays,
     )
+    // Compare what's typed with what's saved as text, so float rounding doesn't make an unchanged form look edited.
+    val saved = listOf(
+        if (plan.ratePerUnit > 0) "%.2f".format(plan.ratePerUnit) else "", f(plan.fixedPerMonth), f(plan.otherPerMonth),
+        if (plan.freeUnits > 0) plan.freeUnits.toString() else "", plan.cycleDays.toString(),
+    )
+    val changed = listOf(rate, fixed, other, free, cycle) != saved
     Panel {
         Muted(
             if (plan.startMillis > 0) "This cycle started at ${MeterMath.fmt(plan.startReading)} kWh on ${dateFmt.format(Date(plan.startMillis))}, from your latest bill. Scanning a bill fills these in; change them here if needed."
@@ -148,8 +154,8 @@ private fun TariffCard(s: MeterState) {
             }
             LabeledField("Days in a bill cycle", cycle, keyboard = KeyboardType.Number) { cycle = it.filter(Char::isDigit).take(2) }
             GradientButton(
-                if (next == plan) "Saved" else "Save", { s.savePlan(next) }, Modifier.fillMaxWidth(),
-                enabled = next != plan && next.ratePerUnit > 0,
+                if (changed) "Save" else "Saved", { s.savePlan(next) }, Modifier.fillMaxWidth(),
+                enabled = changed && next.ratePerUnit > 0, icon = if (changed) null else Icons.Outlined.Check,
             )
         }
     }

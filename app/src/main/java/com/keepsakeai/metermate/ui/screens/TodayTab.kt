@@ -130,8 +130,8 @@ private fun Step(n: Int, title: String, body: String, done: Boolean, icon: andro
                 Text(title, fontSize = Ts.title, fontWeight = FontWeight.Bold)
                 Muted(body)
             }
-            if (action != null && !done) Text(action, color = Flow.Indigo, fontWeight = FontWeight.Bold, fontSize = Ts.meta)
-            Icon(icon, null, tint = LocalFlow.current.muted, modifier = Modifier.padding(start = Gap.s).size(18.dp))
+            Spacer(Modifier.width(Gap.s))
+            Icon(icon, action, tint = if (action != null && !done) Flow.Indigo else LocalFlow.current.muted, modifier = Modifier.size(20.dp))
         }
     }
 }
