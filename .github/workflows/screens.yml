@@ -2,11 +2,15 @@ name: Screenshots
 
 # Installs a build on an emulator with demo data and screenshots every tab.
 on:
+  push:
+    paths:
+      - .github/workflows/screens.yml
+      - .github/scripts/**
   workflow_dispatch:
     inputs:
       tag:
-        description: Release to show
-        required: true
+        description: Release to show (empty = newest build)
+        default: ""
 
 permissions:
   contents: write
@@ -24,7 +28,9 @@ jobs:
       - name: Download APK and make demo data
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          gh release download "${{ inputs.tag }}" -p '*.apk'
+          tag="${{ inputs.tag }}"
+          [ -n "$tag" ] || tag=$(gh api "repos/${{ github.repository }}/releases?per_page=20" --jq '[.[] | select(.tag_name | startswith("build-"))] | sort_by(.created_at) | last | .tag_name')
+          echo "Showing $tag"; gh release download "$tag" -p '*.apk'
           python3 .github/scripts/seed.py seed
       - uses: reactivecircus/android-emulator-runner@v2
         with:
