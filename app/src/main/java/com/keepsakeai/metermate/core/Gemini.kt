@@ -60,4 +60,27 @@ object Gemini {
         }
         throw Failed(last)
     }
+
+    /** Checks a key with a tiny text request. Returns null when it works, or a short reason. */
+    suspend fun check(key: String): String? = withContext(Dispatchers.IO) {
+        val body = JSONObject().put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", "Reply with OK")))))
+            .toString()
+        var last = "No Gemini model answered"
+        for (model in listOfNotNull(working) + models.filter { it != working }) {
+            val req = Request.Builder()
+                .url("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
+                .header("x-goog-api-key", key.trim())
+                .post(body.toRequestBody("application/json".toMediaType())).build()
+            val res = runCatching { client.newCall(req).execute().use { it.code to it.body?.string().orEmpty() } }
+                .getOrElse { return@withContext "Couldn't reach Gemini. Check your connection." }
+            when {
+                res.first in 200..299 -> { working = model; return@withContext null }
+                res.first == 404 -> last = "Model $model not found"
+                res.first == 400 || res.first == 401 || res.first == 403 -> return@withContext "Google says this key isn't valid."
+                res.first == 429 -> return@withContext null.also { working = model } // the key works; it's just busy
+                else -> last = "Gemini error ${res.first}"
+            }
+        }
+        last
+    }
 }
