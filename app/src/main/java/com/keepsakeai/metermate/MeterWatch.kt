@@ -38,6 +38,7 @@ object MeterWatch {
         val store = MeterStore(context)
         val plan = store.plan
         val c = MeterMath.cycle(store.readings(), plan, System.currentTimeMillis())
+        if (!store.limitAlerts) return
         val text = warning(c, plan) ?: return
         if (c.outlook in setOf(Outlook.OVER_FREE, Outlook.LOSES_SCHEME) && store.firstTime("warned:${plan.startMillis}:${c.outlook}")) {
             notify(context, 2, "Electricity over the free limit", text)
@@ -75,7 +76,8 @@ class NudgeWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         if (!store.plan.ready) return Result.success()
         val last = store.readings().maxOfOrNull { it.atMillis } ?: 0L
         val days = (System.currentTimeMillis() - last) / DAY_MS
-        if (days >= 3 && store.firstTime("nudge:${last / DAY_MS}")) {
+        val every = store.nudgeDays
+        if (every > 0 && days >= every && store.firstTime("nudge:${last / DAY_MS}")) {
             MeterWatch.notify(applicationContext, 1, "Snap your meter", "It's been $days days. One photo keeps the bill estimate sharp.")
         }
         MeterWatch.check(applicationContext)
