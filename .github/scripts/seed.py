@@ -8,12 +8,12 @@ def s(k, v): return f'    <string name="{k}">{escape(v, {chr(34): "&quot;"})}</s
 def fl(k, v): return f'    <float name="{k}" value="{v}" />\n'
 def lg(k, v): return f'    <long name="{k}" value="{v}" />\n'
 def it(k, v): return f'    <int name="{k}" value="{v}" />\n'
+PHOTO = "/data/user/0/com.keepsakeai.metermate.debug/files/photos/"
 start = now - 12 * DAY
 kwh = 3820.0; readings = []
 for d in range(-42, 1, 3):  # every 3 days for six weeks, more at weekends
     t = now + d * DAY
     readings.append({"id": t, "at": t, "kwh": round(kwh, 1), "photo": ""})
-PHOTO = "/data/user/0/com.keepsakeai.metermate.debug/files/photos/"
     kwh += 3 * (6.8 if (d // 3) % 3 == 0 else 5.6)
 readings[-1]["photo"] = PHOTO + "demo_meter.jpg"
 start_kwh = [r for r in readings if r["at"] <= start][-1]["kwh"]
