@@ -1,12 +1,14 @@
 package com.keepsakeai.metermate.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CameraAlt
-import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Receipt
@@ -45,16 +47,27 @@ import kotlin.math.roundToInt
 fun TodayTab(s: MeterState, onSnap: () -> Unit, onType: () -> Unit, goTo: (Tab) -> Unit) {
     val plan = s.plan
     val c = s.cycle
-    var confirmDelete by remember { mutableStateOf<Reading?>(null) }
+    var open by remember { mutableStateOf<Reading?>(null) }
+    var showAll by remember { mutableStateOf(false) }
     TabPage(
-        if (plan.ready) "bill cycle ${dayFmt.format(Date(plan.startMillis))} to ${dayFmt.format(Date(c.endMillis))}" else "your electricity",
+        if (plan.ready) "${if (s.meters.size > 1) s.meter.name.lowercase() + " · " else ""}cycle ${dayFmt.format(Date(c.startMillis))} to ${dayFmt.format(Date(c.endMillis))}"
+        else if (s.meters.size > 1) s.meter.name.lowercase() else "your electricity",
         "Meter Mate",
     ) {
+        if (s.meters.size > 1) item { MeterSwitcher(s) }
         if (!plan.ready) {
             item { Welcome(hasKey = s.geminiKey.isNotBlank(), goTo = goTo) }
             return@TabPage
         }
         item { CycleCard(plan, c) }
+        if (c.rolled) {
+            item {
+                Panel(onClick = { goTo(Tab.BILLS) }) {
+                    Text("Counting from ${dayFmt.format(Date(c.startMillis))}", fontSize = Ts.title, fontWeight = FontWeight.Bold)
+                    Muted("Your last bill here is from ${dateFmt.format(Date(plan.startMillis))}, so this cycle is worked out from it. Scan your latest bill to line it up exactly.")
+                }
+            }
+        }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(Gap.m)) {
                 GradientButton("Snap meter", onSnap, Modifier.weight(1f), icon = Icons.Outlined.CameraAlt)
@@ -78,24 +91,59 @@ fun TodayTab(s: MeterState, onSnap: () -> Unit, onType: () -> Unit, goTo: (Tab) 
         }
         item { SectionTitle("Recent readings") }
         if (s.readings.isEmpty()) item { Muted("Snap the meter every few days. The estimate gets sharper with each reading.") }
-        items(s.readings.reversed().take(6), key = { it.id }) { r ->
-            Panel {
+        items(s.readings.reversed().let { if (showAll) it else it.take(6) }, key = { it.id }) { r ->
+            Panel(onClick = { open = r }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    r.photo?.let { PhotoThumb(it, Modifier.padding(end = Gap.m)) { open = r } }
                     Column(Modifier.weight(1f)) {
                         Text("${MeterMath.fmt(r.kwh)} kWh", fontSize = Ts.title, fontWeight = FontWeight.Bold)
                         Muted(dateFmt.format(Date(r.atMillis)) + (if (r.atMillis == plan.startMillis) " · bill reading" else "") + (if (r.photo != null) " · photo" else ""))
                     }
-                    IconButton({ confirmDelete = r }) { Icon(Icons.Outlined.Delete, "Delete", tint = LocalFlow.current.muted) }
+                    Icon(Icons.Outlined.ChevronRight, null, tint = LocalFlow.current.muted)
                 }
             }
         }
+        if (s.readings.size > 6) item { TextButton({ showAll = !showAll }) { Text(if (showAll) "Show fewer" else "Show all ${s.readings.size} readings", color = Flow.Indigo) } }
     }
-    confirmDelete?.let { r ->
+    open?.let { r -> ReadingDialog(s, r) { open = null } }
+}
+
+/** One reading: its photo, which meter it's on (move it if it's the wrong one), and delete. */
+@Composable
+private fun ReadingDialog(s: MeterState, r: Reading, close: () -> Unit) {
+    var viewing by remember { mutableStateOf(false) }
+    var confirm by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("${MeterMath.fmt(r.kwh)} kWh") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(Gap.m)) {
+                Muted(dateFmt.format(Date(r.atMillis)) + if (r.atMillis == s.plan.startMillis) " · the bill's reading" else "")
+                if (r.photo != null) {
+                    coil.compose.AsyncImage(
+                        model = java.io.File(r.photo), contentDescription = "Meter photo",
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        modifier = Modifier.fillMaxWidth().height(220.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
+                            .clickable { viewing = true },
+                    )
+                    Muted("Tap the photo to zoom in.")
+                } else Muted("Typed in, so there's no photo.")
+                if (s.meters.size > 1) {
+                    MeterChoice(s.meters, s.meterId) { to -> if (to != s.meterId) { s.moveReading(r, to); close() } }
+                    Muted("Tap another meter to move this reading there.")
+                }
+            }
+        },
+        confirmButton = { TextButton(close) { Text("Done") } },
+        dismissButton = { TextButton({ confirm = true }) { Text("Delete", color = Look.bad) } },
+    )
+    if (viewing && r.photo != null) PhotoViewer(r.photo, "${MeterMath.fmt(r.kwh)} kWh · ${dateFmt.format(Date(r.atMillis))}") { viewing = false }
+    if (confirm) {
         AlertDialog(
-            onDismissRequest = { confirmDelete = null },
+            onDismissRequest = { confirm = false },
             text = { Text("Delete the ${MeterMath.fmt(r.kwh)} kWh reading from ${dateFmt.format(Date(r.atMillis))}?") },
-            confirmButton = { TextButton({ s.removeReading(r); confirmDelete = null }) { Text("Delete") } },
-            dismissButton = { TextButton({ confirmDelete = null }) { Text("Keep") } },
+            confirmButton = { TextButton({ s.removeReading(r); confirm = false; close() }) { Text("Delete", color = Look.bad) } },
+            dismissButton = { TextButton({ confirm = false }) { Text("Keep") } },
         )
     }
 }

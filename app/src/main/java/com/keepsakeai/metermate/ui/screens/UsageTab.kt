@@ -35,7 +35,8 @@ fun UsageTab(s: MeterState) {
     val thisCycle = perDay.filterKeys { !it.isBefore(start) }
     val pattern = Insights.pattern(perDay, LocalDate.now().minusDays(35))
     val freePace = if (plan.inScheme) plan.freeUnits / plan.cycleDays.toDouble() else null
-    TabPage("where the units go", "Usage") {
+    TabPage(if (s.meters.size > 1) "${s.meter.name.lowercase()} · where the units go" else "where the units go", "Usage") {
+        if (s.meters.size > 1) item { MeterSwitcher(s) }
         if (perDay.isEmpty()) {
             item {
                 Panel {

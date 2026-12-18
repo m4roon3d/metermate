@@ -33,15 +33,20 @@ object MeterWatch {
         }
     }
 
-    /** After every reading or plan change: warn once per cycle when the bill goes past the free limit. */
+    /** After every reading or plan change: warn once per cycle, per meter, when a bill goes past the free limit. */
     fun check(context: Context) {
-        val store = MeterStore(context)
-        val plan = store.plan
-        val c = MeterMath.cycle(store.readings(), plan, System.currentTimeMillis())
-        if (!store.limitAlerts) return
-        val text = warning(c, plan) ?: return
-        if (c.outlook in setOf(Outlook.OVER_FREE, Outlook.LOSES_SCHEME) && store.firstTime("warned:${plan.startMillis}:${c.outlook}")) {
-            notify(context, 2, "Electricity over the free limit", text)
+        // Reminder settings live with the first meter's file.
+        if (!MeterStore(context).limitAlerts) return
+        val meters = Meters(context).all()
+        meters.forEachIndexed { i, m ->
+            val store = MeterStore(context, m.id)
+            val plan = store.plan
+            val c = MeterMath.cycle(store.readings(), plan, System.currentTimeMillis())
+            val text = warning(c, plan) ?: return@forEachIndexed
+            if (c.outlook in setOf(Outlook.OVER_FREE, Outlook.LOSES_SCHEME) && store.firstTime("warned:${c.startMillis}:${c.outlook}")) {
+                val title = if (meters.size > 1) "${m.name}: over the free limit" else "Electricity over the free limit"
+                notify(context, 100 + i, title, text)
+            }
         }
     }
 
@@ -69,16 +74,20 @@ object MeterWatch {
     }
 }
 
-/** Daily: a nudge to snap the meter when the last reading is 3+ days old, and the over-limit check. */
+/** Daily: a nudge for each meter with no reading for a while, and the over-limit check. */
 class NudgeWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        val store = MeterStore(applicationContext)
-        if (!store.plan.ready) return Result.success()
-        val last = store.readings().maxOfOrNull { it.atMillis } ?: 0L
-        val days = (System.currentTimeMillis() - last) / DAY_MS
-        val every = store.nudgeDays
-        if (every > 0 && days >= every && store.firstTime("nudge:${last / DAY_MS}")) {
-            MeterWatch.notify(applicationContext, 1, "Snap your meter", "It's been $days days. One photo keeps the bill estimate sharp.")
+        val every = MeterStore(applicationContext).nudgeDays
+        val meters = Meters(applicationContext).all()
+        meters.forEachIndexed { i, m ->
+            val store = MeterStore(applicationContext, m.id)
+            if (!store.plan.ready) return@forEachIndexed
+            val last = store.readings().maxOfOrNull { it.atMillis } ?: 0L
+            val days = (System.currentTimeMillis() - last) / DAY_MS
+            if (every > 0 && days >= every && store.firstTime("nudge:${last / DAY_MS}")) {
+                val title = if (meters.size > 1) "Snap the ${m.name} meter" else "Snap your meter"
+                MeterWatch.notify(applicationContext, 1 + i, title, "It's been $days days. One photo keeps the bill estimate sharp.")
+            }
         }
         MeterWatch.check(applicationContext)
         return Result.success()

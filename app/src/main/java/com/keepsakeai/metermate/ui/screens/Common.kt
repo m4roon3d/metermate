@@ -18,6 +18,11 @@ import androidx.compose.material.icons.rounded.Kitchen
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -163,4 +168,63 @@ fun DialogField(label: String, value: String, keyboard: KeyboardType = KeyboardT
         value, onChange, Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = keyboard),
     )
+}
+
+/** Pills to switch between meters; shown only when there's more than one. */
+@Composable
+fun MeterSwitcher(s: com.keepsakeai.metermate.MeterState) {
+    if (s.meters.size < 2) return
+    Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Gap.s)) {
+        s.meters.forEach { m -> com.keepsakeai.metermate.ui.components.Pill(m.name, m.id == s.meterId, { s.select(m.id) }) }
+    }
+}
+
+/** Choose a meter inside a dialog: which meter a photo or bill belongs to. */
+@Composable
+fun MeterChoice(meters: List<com.keepsakeai.metermate.Meter>, selected: Int, onSelect: (Int) -> Unit) {
+    if (meters.size < 2) return
+    Column {
+        Muted("Which meter?")
+        Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(top = Gap.xs), horizontalArrangement = Arrangement.spacedBy(Gap.s)) {
+            meters.forEach { m -> com.keepsakeai.metermate.ui.components.Pill(m.name, m.id == selected, { onSelect(m.id) }) }
+        }
+    }
+}
+
+/** A small rounded thumbnail of a kept photo. */
+@Composable
+fun PhotoThumb(path: String, modifier: Modifier = Modifier, size: androidx.compose.ui.unit.Dp = 56.dp, onClick: () -> Unit) {
+    coil.compose.AsyncImage(
+        model = java.io.File(path), contentDescription = "Photo", contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+        modifier = modifier.size(size).clip(RoundedCornerShape(14.dp)).background(LocalFlow.current.divider).clickable(onClick = onClick),
+    )
+}
+
+/** A photo full screen, pinch to zoom and drag to look around; tap the corner to close. */
+@Composable
+fun PhotoViewer(path: String, title: String, close: () -> Unit) {
+    androidx.compose.ui.window.Dialog(close, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        var scale by remember { mutableFloatStateOf(1f) }
+        var offset by remember { mutableStateOf(Offset.Zero) }
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            coil.compose.AsyncImage(
+                model = java.io.File(path), contentDescription = title, contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                modifier = Modifier.fillMaxSize()
+                    .pointerInput(Unit) {
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            scale = (scale * zoom).coerceIn(1f, 6f)
+                            offset = if (scale == 1f) Offset.Zero else offset + pan
+                        }
+                    }
+                    .graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y },
+            )
+            Row(
+                Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.5f)).statusBarsPadding().padding(horizontal = Gap.l, vertical = Gap.m),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(title, color = Color.White, fontSize = Ts.title, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                IconButton(close) { Icon(androidx.compose.material.icons.Icons.Rounded.Close, "Close", tint = Color.White) }
+            }
+        }
+    }
 }
