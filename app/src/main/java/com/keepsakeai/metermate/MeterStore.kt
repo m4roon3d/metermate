@@ -5,14 +5,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** Readings and the bill plan, on the phone only. */
-class MeterStore(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences("meter", Context.MODE_PRIVATE)
+class MeterStore(context: Context, val meterId: Int = 1) {
+    // The first meter keeps the original file, so readings from before meters existed stay where they were.
+    private val prefs = context.applicationContext.getSharedPreferences(if (meterId == 1) "meter" else "meter_$meterId", Context.MODE_PRIVATE)
 
     fun readings(): List<Reading> = runCatching {
         val a = JSONArray(prefs.getString("readings", "[]"))
         List(a.length()) { i ->
             val o = a.getJSONObject(i)
-            Reading(o.getLong("id"), o.getLong("at"), o.getDouble("kwh"), o.optString("photo").ifBlank { null })
+            Reading(o.getLong("id"), o.getLong("at"), o.getDouble("kwh"), o.optString("photo").ifBlank { null }?.takeIf { java.io.File(it).exists() })
         }.sortedBy { it.atMillis }
     }.getOrDefault(emptyList())
 
@@ -68,6 +69,7 @@ class MeterStore(context: Context) {
             BillRecord(
                 o.getLong("id"), o.getLong("at"), o.getDouble("reading"), o.optDouble("units", 0.0),
                 o.optDouble("energy", 0.0), o.optDouble("fixed", 0.0), o.optDouble("total", 0.0), o.optInt("free", 0),
+                o.optString("photo").ifBlank { null }?.takeIf { java.io.File(it).exists() },
             )
         }.sortedByDescending { it.readingMillis }
     }.getOrDefault(emptyList())
@@ -76,7 +78,8 @@ class MeterStore(context: Context) {
         val a = JSONArray()
         list.forEach {
             a.put(JSONObject().put("id", it.id).put("at", it.readingMillis).put("reading", it.presentReading).put("units", it.units)
-                .put("energy", it.energyCharges).put("fixed", it.fixedCharges).put("total", it.total).put("free", it.freeUnits))
+                .put("energy", it.energyCharges).put("fixed", it.fixedCharges).put("total", it.total).put("free", it.freeUnits)
+                .put("photo", it.photo ?: ""))
         }
         prefs.edit().putString("bills", a.toString()).apply()
     }
@@ -99,7 +102,10 @@ class MeterStore(context: Context) {
         }
     }
 
-    fun removeBill(id: Long) = saveBills(bills().filterNot { it.id == id })
+    fun removeBill(id: Long) {
+        bills().firstOrNull { it.id == id }?.photo?.let { java.io.File(it).delete() }
+        saveBills(bills().filterNot { it.id == id })
+    }
 
     // ── Appliances ────────────────────────────────────────────────────────────────────
 
@@ -132,5 +138,62 @@ class MeterStore(context: Context) {
         set(v) { prefs.edit().putBoolean("limitAlerts", v).apply() }
 
     /** Forgets every reading, bill, appliance and setting (the look and Gemini key are kept elsewhere). */
-    fun clearAll() = prefs.edit().clear().apply()
+    fun clearAll() {
+        readings().forEach { r -> r.photo?.let { java.io.File(it).delete() } }
+        bills().forEach { b -> b.photo?.let { java.io.File(it).delete() } }
+        prefs.edit().clear().apply()
+    }
+}
+
+/** One electricity meter: its name, and the numbers that identify it on a photo or a bill. */
+data class Meter(val id: Int, val name: String, val serial: String = "", val account: String = "")
+
+/** The list of meters. Each meter keeps its own readings, bills, tariff and appliances in its own file. */
+class Meters(context: Context) {
+    private val app = context.applicationContext
+    private val prefs = app.getSharedPreferences("meters", Context.MODE_PRIVATE)
+
+    fun all(): List<Meter> = runCatching {
+        val a = JSONArray(prefs.getString("list", null) ?: return listOf(Meter(1, "Home")))
+        List(a.length()) { i ->
+            val o = a.getJSONObject(i)
+            Meter(o.getInt("id"), o.getString("name"), o.optString("serial"), o.optString("account"))
+        }
+    }.getOrNull()?.takeIf { it.isNotEmpty() } ?: listOf(Meter(1, "Home"))
+
+    private fun save(list: List<Meter>) {
+        val a = JSONArray()
+        list.forEach { a.put(JSONObject().put("id", it.id).put("name", it.name).put("serial", it.serial).put("account", it.account)) }
+        prefs.edit().putString("list", a.toString()).apply()
+    }
+
+    var selected: Int
+        get() = prefs.getInt("selected", 1).takeIf { id -> all().any { it.id == id } } ?: all().first().id
+        set(v) { prefs.edit().putInt("selected", v).apply() }
+
+    fun add(name: String): Meter {
+        val m = Meter((all().maxOf { it.id }) + 1, name.trim().ifBlank { "Meter" })
+        save(all() + m)
+        return m
+    }
+
+    fun update(m: Meter) = save(all().map { if (it.id == m.id) m else it })
+
+    /** Forgets a meter and everything recorded for it. The last meter can't be removed. */
+    fun remove(id: Int) {
+        val list = all()
+        if (list.size <= 1) return
+        MeterStore(app, id).clearAll()
+        save(list.filterNot { it.id == id })
+    }
+
+    /** The meter whose serial or account number matches what Gemini read, if any. */
+    fun match(serial: String?, account: String?): Meter? {
+        fun norm(x: String?) = x.orEmpty().filter { it.isLetterOrDigit() }.uppercase()
+        val s = norm(serial); val a = norm(account)
+        return all().firstOrNull { m ->
+            (s.length >= 4 && norm(m.serial).let { it.isNotEmpty() && (it.endsWith(s) || s.endsWith(it)) }) ||
+                (a.length >= 4 && norm(m.account).let { it.isNotEmpty() && (it == a || it.endsWith(a) || a.endsWith(it)) })
+        }
+    }
 }

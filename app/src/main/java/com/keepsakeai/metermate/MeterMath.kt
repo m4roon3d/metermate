@@ -40,6 +40,10 @@ data class Cycle(
     /** Units a day you can still use and stay inside the free limit; null outside the scheme or once past it. */
     val budgetPerDay: Double?,
     val endMillis: Long,
+    /** When this cycle started. */
+    val startMillis: Long = 0L,
+    /** True when the last bill is older than one cycle and this cycle was worked out from it. */
+    val rolled: Boolean = false,
 )
 
 /** Pure sums for Meter Mate. Unit-tested. */
@@ -74,7 +78,38 @@ object MeterMath {
         return if (days >= 0.5) max(0.0, (last.kwh - plan.startReading) / days) else 0.0
     }
 
-    fun cycle(readings: List<Reading>, plan: Plan, now: Long): Cycle {
+    /**
+     * The plan for the cycle running [now]. When the last bill is more than a cycle old, cycles carry on from it
+     * every [Plan.cycleDays] days, and the new cycle's starting reading is read off the readings around its start
+     * (in between two readings, a straight line; with none before it, the first reading after it).
+     */
+    fun current(plan: Plan, readings: List<Reading>, now: Long): Pair<Plan, Boolean> {
+        if (!plan.ready) return plan to false
+        val len = plan.cycleDays * DAY_MS
+        if (now < plan.startMillis + len) return plan to false
+        val k = (now - plan.startMillis) / len
+        val start = plan.startMillis + k * len
+        val sorted = readings.sortedBy { it.atMillis }
+        val before = sorted.lastOrNull { it.atMillis <= start }
+        val after = sorted.firstOrNull { it.atMillis > start }
+        val baseline = when {
+            before != null && after != null ->
+                before.kwh + (after.kwh - before.kwh) * (start - before.atMillis).toDouble() / (after.atMillis - before.atMillis)
+            after != null -> after.kwh
+            before != null -> before.kwh
+            else -> plan.startReading
+        }
+        // With no reading before the start, count from the first reading after it.
+        val from = if (before == null && after != null) after.atMillis else start
+        return plan.copy(startMillis = from, startReading = baseline) to true
+    }
+
+    fun cycle(readings: List<Reading>, plan0: Plan, now: Long): Cycle {
+        val (plan, rolled) = current(plan0, readings, now)
+        return cycleFrom(readings, plan, now).copy(startMillis = plan.startMillis, rolled = rolled)
+    }
+
+    private fun cycleFrom(readings: List<Reading>, plan: Plan, now: Long): Cycle {
         val end = plan.startMillis + plan.cycleDays * DAY_MS
         val last = readings.filter { it.atMillis >= plan.startMillis }.maxByOrNull { it.atMillis }
         if (!plan.ready || last == null) {

@@ -36,8 +36,10 @@ import kotlin.math.roundToInt
 @Composable
 fun BillsTab(s: MeterState, onScan: () -> Unit, onPick: () -> Unit, onManual: () -> Unit) {
     var confirmDelete by remember { mutableStateOf<BillRecord?>(null) }
+    var viewing by remember { mutableStateOf<BillRecord?>(null) }
     val bills = s.bills
-    TabPage("from BESCOM", "Bills") {
+    TabPage(if (s.meters.size > 1) "${s.meter.name.lowercase()} · from BESCOM" else "from BESCOM", "Bills") {
+        if (s.meters.size > 1) item { MeterSwitcher(s) }
         item {
             Panel {
                 Text(if (bills.isEmpty()) "Start with your last bill" else "Got a new bill?", fontSize = Ts.lead, fontWeight = FontWeight.Bold)
@@ -63,8 +65,9 @@ fun BillsTab(s: MeterState, onScan: () -> Unit, onPick: () -> Unit, onManual: ()
         }
         if (bills.isNotEmpty()) item { SectionTitle("Your bills") }
         items(bills, key = { it.id }) { b ->
-            Panel {
+            Panel(onClick = b.photo?.let { { viewing = b } }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    b.photo?.let { PhotoThumb(it, Modifier.padding(end = Gap.m)) { viewing = b } }
                     Column(Modifier.weight(1f)) {
                         Text(dateFmt.format(Date(b.readingMillis)), fontSize = Ts.title, fontWeight = FontWeight.Bold)
                         Muted("Reading ${MeterMath.fmt(b.presentReading)} kWh" + if (b.units > 0) " · ${units(b.units)} units" else "")
@@ -83,6 +86,7 @@ fun BillsTab(s: MeterState, onScan: () -> Unit, onPick: () -> Unit, onManual: ()
             }
         }
     }
+    viewing?.let { b -> b.photo?.let { PhotoViewer(it, "Bill · ${dateFmt.format(Date(b.readingMillis))}") { viewing = null } } }
     confirmDelete?.let { b ->
         AlertDialog(
             onDismissRequest = { confirmDelete = null },
@@ -95,7 +99,12 @@ fun BillsTab(s: MeterState, onScan: () -> Unit, onPick: () -> Unit, onManual: ()
 
 /** Check (or type in) a bill before keeping it. */
 @Composable
-fun BillDialog(start: BillRecord, note: String?, close: () -> Unit, save: (BillRecord) -> Unit) {
+fun BillDialog(
+    start: BillRecord, note: String?, meters: List<com.keepsakeai.metermate.Meter>, meterId: Int,
+    close: () -> Unit, save: (BillRecord, Int) -> Unit,
+) {
+    var meter by remember { mutableIntStateOf(meterId) }
+    var viewing by remember { mutableStateOf(false) }
     var reading by remember { mutableStateOf(if (start.presentReading > 0) MeterMath.fmt(start.presentReading) else "") }
     var date by remember { mutableStateOf(start.readingMillis) }
     var unitsTxt by remember { mutableStateOf(if (start.units > 0) MeterMath.fmt(start.units) else "") }
@@ -111,7 +120,16 @@ fun BillDialog(start: BillRecord, note: String?, close: () -> Unit, save: (BillR
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Gap.s)) {
                 note?.let { Muted(it) }
+                start.photo?.let { PhotoThumb(it, size = 72.dp) { viewing = true } }
+                MeterChoice(meters, meter) { meter = it }
                 TextButton({ picking = true }) { Text("Reading date: ${dateFmt.format(Date(date))}") }
+                val age = (System.currentTimeMillis() - date) / (24L * 3600 * 1000)
+                if (age > 75 || age < -1) {
+                    Text(
+                        if (age < 0) "That date is in the future. Check it against the bill." else "That's ${age / 30} months ago. If this is your latest bill, check the date.",
+                        color = Look.warn, fontSize = Ts.meta,
+                    )
+                }
                 DialogField("Present meter reading (kWh)", reading) { reading = it }
                 DialogField("Units billed", unitsTxt) { unitsTxt = it }
                 DialogField("Energy charges ₹", energy) { energy = it }
@@ -126,11 +144,12 @@ fun BillDialog(start: BillRecord, note: String?, close: () -> Unit, save: (BillR
                     readingMillis = date, presentReading = num(reading)!!, units = num(unitsTxt) ?: 0.0,
                     energyCharges = num(energy) ?: 0.0, fixedCharges = num(fixed) ?: 0.0, total = num(total) ?: 0.0,
                     freeUnits = free.toIntOrNull()?.coerceIn(0, MeterMath.SCHEME_CAP) ?: 0,
-                ))
+                ), meter)
             }) { Text("Save") }
         },
-        dismissButton = { TextButton(close) { Text("Cancel") } },
+        dismissButton = { TextButton({ start.photo?.let { java.io.File(it).delete() }; close() }) { Text("Cancel") } },
     )
+    if (viewing) start.photo?.let { PhotoViewer(it, "Bill") { viewing = false } }
     if (picking) PickDate(date, { picking = false }) { date = it; picking = false }
 }
 

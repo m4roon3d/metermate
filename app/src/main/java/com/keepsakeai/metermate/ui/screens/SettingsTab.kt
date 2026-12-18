@@ -18,6 +18,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import com.keepsakeai.metermate.BuildConfig
+import androidx.compose.material.icons.outlined.Add
 import com.keepsakeai.metermate.MeterMath
 import com.keepsakeai.metermate.MeterState
 import com.keepsakeai.metermate.core.Gemini
@@ -45,7 +46,10 @@ fun SettingsTab(s: MeterState) {
     TabPage("meter mate", "Settings") {
         item { SectionTitle("Gemini API key") }
         item { KeyCard(s) }
-        item { SectionTitle("Bill and tariff") }
+        item { SectionTitle("Meters") }
+        item { MetersCard(s) }
+        item { SectionTitle(if (s.meters.size > 1) "Bill and tariff · ${s.meter.name}" else "Bill and tariff") }
+        if (s.meters.size > 1) item { MeterSwitcher(s) }
         item { TariffCard(s) }
         item { SectionTitle("Reminders") }
         item { RemindersCard(s) }
@@ -182,7 +186,7 @@ private fun DataCard(s: MeterState) {
     val context = LocalContext.current
     var confirm by remember { mutableStateOf(false) }
     Panel {
-        Muted("${s.readings.size} readings, ${s.bills.size} bills and ${s.appliances.size} appliances on this phone.")
+        Muted(if (s.meters.size > 1) "${s.meters.size} meters on this phone. Export covers all of them." else "${s.readings.size} readings, ${s.bills.size} bills and ${s.appliances.size} appliances on this phone.")
         Spacer(Modifier.height(Gap.m))
         Row(horizontalArrangement = Arrangement.spacedBy(Gap.m)) {
             GlassButton("Export readings", {
@@ -197,8 +201,74 @@ private fun DataCard(s: MeterState) {
         AlertDialog(
             onDismissRequest = { confirm = false },
             title = { Text("Delete everything?") },
-            text = { Text("Every reading, bill, appliance and setting goes, and can't be brought back. Your Gemini key and look stay.") },
+            text = { Text("Every meter, reading, bill, photo, appliance and setting goes, and can't be brought back. Your Gemini key and look stay.") },
             confirmButton = { TextButton({ s.clearAll(); confirm = false }) { Text("Delete", color = Look.bad) } },
+            dismissButton = { TextButton({ confirm = false }) { Text("Keep") } },
+        )
+    }
+}
+
+/** Your meters: add one for each connection you track (home, upstairs, a shop), rename or remove them. */
+@Composable
+private fun MetersCard(s: MeterState) {
+    var editing by remember { mutableStateOf<com.keepsakeai.metermate.Meter?>(null) }
+    var adding by remember { mutableStateOf(false) }
+    Panel {
+        Muted("Each meter keeps its own readings, bills, tariff and appliances. Meter Mate learns each meter's number from photos and bills, and files new ones under the right meter.")
+        s.meters.forEach { m ->
+            Row(Modifier.fillMaxWidth().padding(top = Gap.m), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(m.name, fontSize = Ts.title, fontWeight = FontWeight.Bold)
+                    val ids = listOfNotNull(m.serial.takeIf { it.isNotBlank() }?.let { "meter $it" }, m.account.takeIf { it.isNotBlank() }?.let { "account $it" })
+                    Muted(ids.joinToString(" · ").ifBlank { "Number not known yet" })
+                }
+                if (m.id == s.meterId && s.meters.size > 1) Badge("Showing", Flow.Indigo)
+                TextButton({ editing = m }) { Text("Edit", color = Flow.Indigo) }
+            }
+        }
+        Spacer(Modifier.height(Gap.m))
+        GlassButton("Add a meter", { adding = true }, Modifier.fillMaxWidth(), icon = androidx.compose.material.icons.Icons.Outlined.Add)
+    }
+    if (adding) MeterDialog(null, canRemove = false, close = { adding = false }, remove = {}) { name, serial, account ->
+        val m = s.addMeter(name); s.updateMeter(m.copy(serial = serial, account = account)); adding = false
+    }
+    editing?.let { m ->
+        MeterDialog(m, canRemove = s.meters.size > 1, close = { editing = null }, remove = { s.removeMeter(m); editing = null }) { name, serial, account ->
+            s.updateMeter(m.copy(name = name.ifBlank { m.name }, serial = serial, account = account)); editing = null
+        }
+    }
+}
+
+@Composable
+private fun MeterDialog(
+    m: com.keepsakeai.metermate.Meter?, canRemove: Boolean, close: () -> Unit, remove: () -> Unit,
+    save: (name: String, serial: String, account: String) -> Unit,
+) {
+    var name by remember { mutableStateOf(m?.name ?: "") }
+    var serial by remember { mutableStateOf(m?.serial ?: "") }
+    var account by remember { mutableStateOf(m?.account ?: "") }
+    var confirm by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text(if (m == null) "Add a meter" else "Edit ${m.name}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(Gap.s)) {
+                DialogField("Name, e.g. Upstairs or Shop", name, KeyboardType.Text) { name = it }
+                DialogField("Meter number (optional)", serial, KeyboardType.Text) { serial = it.trim() }
+                DialogField("Account ID or RR number (optional)", account, KeyboardType.Text) { account = it.trim() }
+                Muted("Leave the numbers blank and they'll be filled in from the first photo or bill.")
+                if (m != null && canRemove) TextButton({ confirm = true }) { Text("Remove this meter", color = Look.bad) }
+            }
+        },
+        confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { save(name.trim(), serial, account) }) { Text("Save") } },
+        dismissButton = { TextButton(close) { Text("Cancel") } },
+    )
+    if (confirm && m != null) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Remove ${m.name}?") },
+            text = { Text("Its readings, bills, photos, tariff and appliances go too, and can't be brought back.") },
+            confirmButton = { TextButton({ confirm = false; remove() }) { Text("Remove", color = Look.bad) } },
             dismissButton = { TextButton({ confirm = false }) { Text("Keep") } },
         )
     }

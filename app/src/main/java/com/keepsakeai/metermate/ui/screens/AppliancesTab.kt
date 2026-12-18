@@ -39,9 +39,10 @@ fun AppliancesTab(s: MeterState) {
     val meterMonth = if (c.perDay > 0) c.perDay * 30 else null
     var editing by remember { mutableStateOf<Appliance?>(null) }
     var adding by remember { mutableStateOf(false) }
-    TabPage("what uses the power", "Appliances", trailing = {
+    TabPage(if (s.meters.size > 1) "${s.meter.name.lowercase()} · what uses the power" else "what uses the power", "Appliances", trailing = {
         IconButton({ adding = true }) { Icon(Icons.Outlined.Add, "Add appliance", tint = Flow.Indigo) }
     }) {
+        if (s.meters.size > 1) item { MeterSwitcher(s) }
         item {
             GradientCard(Flow.spendGradient, Modifier.fillMaxWidth(), glow = Flow.spendGlow) {
                 Text("Your appliances add up to", color = Color.White.copy(alpha = 0.85f), fontSize = Ts.meta)

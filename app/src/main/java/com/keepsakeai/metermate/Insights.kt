@@ -16,6 +16,8 @@ data class BillRecord(
     val fixedCharges: Double = 0.0,
     val total: Double = 0.0,
     val freeUnits: Int = 0,
+    /** The bill photo, kept on the phone, when it was scanned. */
+    val photo: String? = null,
 )
 
 /** Something at home that uses power. [hoursPerDay] on the days it's used; [daysPerWeek] of 7. */
