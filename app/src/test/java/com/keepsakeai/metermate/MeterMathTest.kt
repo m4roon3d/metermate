@@ -60,4 +60,12 @@ class MeterMathTest {
         assertEquals(start + 62 * DAY_MS, c.startMillis)
         assertEquals(40.0, c.unitsSoFar, 0.01)
     }
+
+    @Test fun aMeterWithNoBillCountsFromItsFirstReading() {
+        val readings = listOf(r(0.0, 500.0), r(6.0, 530.0))
+        val c = MeterMath.cycle(readings, Plan(), start + 6 * DAY_MS)
+        assertEquals(30.0, c.unitsSoFar, 0.001)
+        assertEquals(start, c.startMillis)
+        assertEquals(Outlook.NORMAL, c.outlook)
+    }
 }

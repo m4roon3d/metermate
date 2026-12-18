@@ -198,7 +198,7 @@ private fun MeterApp() {
                     p.photo?.let { com.keepsakeai.metermate.ui.screens.PhotoThumb(it, size = 72.dp) {} }
                     com.keepsakeai.metermate.ui.screens.MeterChoice(s.meters, meterId) { meterId = it }
                     warning?.let { Text(it, color = Look.warn, style = MaterialTheme.typography.bodySmall) }
-                    if (!MeterStore(context, meterId).plan.ready) Muted("Scan this meter's last bill in Bills first, so this reading has a cycle to count from.")
+                    if (!MeterStore(context, meterId).plan.ready) Muted("No bill for this meter yet: it counts units from its first reading. Scan a bill in Bills to see rupees too.")
                 }
             },
             confirmButton = {

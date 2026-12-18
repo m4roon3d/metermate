@@ -50,17 +50,36 @@ fun TodayTab(s: MeterState, onSnap: () -> Unit, onType: () -> Unit, goTo: (Tab) 
     var open by remember { mutableStateOf<Reading?>(null) }
     var showAll by remember { mutableStateOf(false) }
     TabPage(
-        if (plan.ready) "${if (s.meters.size > 1) s.meter.name.lowercase() + " · " else ""}cycle ${dayFmt.format(Date(c.startMillis))} to ${dayFmt.format(Date(c.endMillis))}"
+        if (c.startMillis > 0) "${if (s.meters.size > 1) s.meter.name.lowercase() + " · " else ""}cycle ${dayFmt.format(Date(c.startMillis))} to ${dayFmt.format(Date(c.endMillis))}"
         else if (s.meters.size > 1) s.meter.name.lowercase() else "your electricity",
         "Meter Mate",
     ) {
         if (s.meters.size > 1) item { MeterSwitcher(s) }
-        if (!plan.ready) {
+        if (!plan.started && s.readings.isEmpty()) {
             item { Welcome(hasKey = s.geminiKey.isNotBlank(), goTo = goTo) }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(Gap.m)) {
+                    GradientButton("Snap meter", onSnap, Modifier.weight(1f), icon = Icons.Outlined.CameraAlt)
+                    GlassButton("Type it", onType, Modifier.weight(1f), icon = Icons.Outlined.Edit)
+                }
+            }
             return@TabPage
         }
         item { CycleCard(plan, c) }
-        if (c.rolled) {
+        if (!plan.priced) {
+            item {
+                Panel(onClick = { goTo(Tab.BILLS) }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Scan ${if (s.meters.size > 1) "${s.meter.name}'s" else "your"} last bill", fontSize = Ts.title, fontWeight = FontWeight.Bold)
+                            Muted("Units are counted from the first reading. A bill adds the rupee estimate, your rate and Gruha Jyothi free units.")
+                        }
+                        Icon(Icons.Outlined.Receipt, "Bills", tint = Flow.Indigo, modifier = Modifier.padding(start = Gap.s))
+                    }
+                }
+            }
+        }
+        if (c.rolled && plan.started) {
             item {
                 Panel(onClick = { goTo(Tab.BILLS) }) {
                     Text("Counting from ${dayFmt.format(Date(c.startMillis))}", fontSize = Ts.title, fontWeight = FontWeight.Bold)
@@ -223,7 +242,7 @@ fun CycleCard(plan: Plan, c: Cycle) {
         Spacer(Modifier.height(14.dp))
         Row(Modifier.fillMaxWidth()) {
             HeroStat("Heading for", "${c.projected.roundToInt()} units", Modifier.weight(1f))
-            HeroStat("Bill estimate", rupees(c.estimate), Modifier.weight(1f))
+            HeroStat("Bill estimate", if (plan.priced) rupees(c.estimate) else "needs a bill", Modifier.weight(1f))
             HeroStat("Per day", "%.1f".format(c.perDay), Modifier.weight(1f))
         }
         c.budgetPerDay?.let {
